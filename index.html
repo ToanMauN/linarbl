@@ -20,7 +20,7 @@
 <section id="adminArea" class="panel hidden"><div class="section-head"><h2>👑 Quản trị Lina Roblox</h2><span class="status">Admin</span></div><div class="stats"><div class="stat"><span class="muted">Khách hàng</span><b id="statCustomers">—</b></div><div class="stat"><span class="muted">Đơn chờ xử lý</span><b id="statOrders">—</b></div><div class="stat"><span class="muted">Giao dịch nạp chờ</span><b id="statTopups">—</b></div><div class="stat"><span class="muted">Tổng nạp đã duyệt</span><b id="statDeposits">—</b></div></div><div class="tabs" id="adminTabs"><button class="tab active" data-tab="topups">Nạp tiền</button><button class="tab" data-tab="products">Quản lý acc</button><button class="tab" data-tab="services">Dịch vụ</button><button class="tab" data-tab="orders">Đơn hàng</button><button class="tab" data-tab="customers">Khách hàng</button></div><div id="adminContent"></div></section>
 <div class="footer">© Lina Roblox · Shop Acc Blox Fruits & Cày Thuê</div>
 </main>
-<div class="modal hidden" id="authModal"><div class="modalbox"><button class="close" data-close="authModal">×</button><h2 id="authTitle">Đăng nhập</h2><form id="authForm"><div class="formrow hidden" id="nameField"><label>Tên hiển thị</label><input id="displayName" autocomplete="name"></div><div class="formrow"><label>Email</label><input id="email" type="email" required autocomplete="email"></div><div class="formrow"><label>Mật khẩu</label><input id="password" type="password" required minlength="8" autocomplete="current-password"></div><button class="btn" style="width:100%" id="authSubmit">Đăng nhập</button><p class="muted" id="authSwitch" style="text-align:center"></p></form></div></div>
+<div class="modal hidden" id="authModal"><div class="modalbox"><button class="close" data-close="authModal">×</button><h2 id="authTitle">Đăng nhập</h2><form id="authForm"><div class="formrow hidden" id="nameField"><label>Tên hiển thị</label><input id="displayName" autocomplete="name"></div><div class="formrow"><label>Email</label><input id="email" type="email" required autocomplete="email"></div><div class="formrow"><label>Mật khẩu</label><input id="password" type="password" required minlength="8" autocomplete="new-password"></div><button class="btn" style="width:100%" id="authSubmit">Đăng nhập</button><p class="muted" id="authSwitch" style="text-align:center"></p></form></div></div>
 <div class="modal hidden" id="topupModal"><div class="modalbox"><button class="close" data-close="topupModal">×</button><h2>💳 Nạp tiền vào ví</h2><p class="muted">Chọn số tiền, tạo yêu cầu và quét QR để chuyển khoản.</p><div class="formrow"><label>Số tiền nạp</label><select id="topupAmount"><option value="50000">50.000đ</option><option value="100000" selected>100.000đ</option><option value="200000">200.000đ</option><option value="500000">500.000đ</option><option value="1000000">1.000.000đ</option></select></div><button class="btn" id="createTopup" style="width:100%">Tạo mã nạp tiền</button><div id="topupResult"></div><div class="notice">QR và tài khoản ngân hàng chỉ hoạt động sau khi Admin cấu hình thông tin thật và kết nối dịch vụ webhook ngân hàng.</div></div></div>
 <div class="modal hidden" id="detailModal"><div class="modalbox"><button class="close" data-close="detailModal">×</button><div id="detailContent"></div></div></div>
 <div id="toast" class="hidden" style="position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:50;background:#30243b;color:white;padding:12px 18px;border-radius:12px;box-shadow:0 5px 25px #0003"></div>
@@ -39,7 +39,26 @@ function toast(s){$('toast').textContent=s;$('toast').classList.remove('hidden')
 function show(id){$(id).classList.remove('hidden')} function hide(id){$(id).classList.add('hidden')}
 function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function unavailable(){toast('Em cần cấu hình Supabase trước khi sử dụng chức năng này nhé.');}
-async function refreshSession(){if(!supabase)return;const {data:{session:s}}=await supabase.auth.getSession();session=s; if(session){const {data:p,error}=await supabase.from('profiles').select('*').eq('id',session.user.id).single();if(error)throw error;profile=p;await loadWallet();}else{profile=null;wallet=0;}renderAuth();await loadPublic();if(session){show('accountArea');await loadAccount();if(profile.role==='admin'){show('adminArea');await loadAdmin();}}else{hide('accountArea');hide('adminArea')}}
+async function refreshSession(){
+  if(!supabase)return;
+  const {data:{session:s},error:sessionError}=await supabase.auth.getSession();
+  if(sessionError)throw sessionError;
+  session=s;
+  profile=null;
+  wallet=0;
+  if(session){
+    const {data:p,error}=await supabase.from('profiles').select('id,display_name,created_at').eq('id',session.user.id).maybeSingle();
+    if(error)throw error;
+    profile=p||{id:session.user.id,display_name:session.user.user_metadata?.display_name||session.user.email};
+  }
+  renderAuth();
+  // Chỉ bật khu vực tài khoản đầy đủ sau khi đã cài schema ví/đơn hàng.
+  // Tránh lỗi đăng nhập khi hiện tại mới tạo bảng profiles.
+  hide('accountArea');
+  hide('adminArea');
+  products=[]; services=[];
+  renderProducts(); renderServices();
+}
 function renderAuth(){if(session){hide('authActions');show('userActions');$('helloUser').textContent='Xin chào, '+(profile?.display_name||session.user.email);$('walletQuick').textContent='Ví: '+money(wallet);$('roleLabel').textContent=profile?.role==='admin'?'Admin':'Khách hàng';}else{show('authActions');hide('userActions')}}
 async function loadWallet(){const {data,error}=await supabase.from('wallets').select('balance').eq('user_id',session.user.id).single();if(error)throw error;wallet=Number(data.balance||0)}
 async function loadPublic(){const [p,s]=await Promise.all([supabase.from('products').select('id,title,description,price,level,fruit,sword,image_url').eq('status','available').order('created_at',{ascending:false}),supabase.from('services').select('id,title,description,price').eq('active',true).order('created_at',{ascending:false})]);if(p.error)throw p.error;if(s.error)throw s.error;products=p.data||[];services=s.data||[];renderProducts();renderServices()}
@@ -47,7 +66,42 @@ function renderProducts(){const q=$('search').value.trim().toLowerCase();const l
 function renderServices(){const q=$('search').value.trim().toLowerCase();const list=services.filter(x=>(x.title+' '+x.description).toLowerCase().includes(q));$('serviceGrid').innerHTML=list.length?list.map(x=>`<article class="card"><div class="thumb blue">🚀<br>CÀY THUÊ</div><h3>${esc(x.title)}</h3><p class="muted">${esc(x.description||'')}</p><div class="price">${money(x.price)}</div><button class="btn dark" data-buy-service="${x.id}">Đặt dịch vụ</button></article>`).join(''):'<div class="empty">Chưa có dịch vụ phù hợp.</div>'}
 function openAuth(mode){authMode=mode;$('authTitle').textContent=mode==='login'?'Đăng nhập':'Tạo tài khoản';$('authSubmit').textContent=mode==='login'?'Đăng nhập':'Đăng ký';$('nameField').classList.toggle('hidden',mode==='login');$('authSwitch').innerHTML=mode==='login'?`Chưa có tài khoản? <a href="#" id="switchAuth">Đăng ký ngay</a>`:`Đã có tài khoản? <a href="#" id="switchAuth">Đăng nhập</a>`;show('authModal');$('switchAuth').onclick=e=>{e.preventDefault();openAuth(mode==='login'?'signup':'login')}}
 $('openLogin').onclick=()=>openAuth('login');$('openSignup').onclick=()=>openAuth('signup');$('logout').onclick=async()=>{await supabase.auth.signOut();toast('Đã đăng xuất');await refreshSession()};$('walletQuick').onclick=()=>$('openTopup').click();$('openTopup').onclick=()=>{if(!session)return openAuth('login');show('topupModal')};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>hide(b.dataset.close));
-$('authForm').onsubmit=async e=>{e.preventDefault();if(!supabase)return unavailable();try{let result;if(authMode==='signup'){result=await supabase.auth.signUp({email:$('email').value,password:$('password').value,options:{data:{display_name:$('displayName').value.trim()}}});if(result.error)throw result.error;toast('Đăng ký thành công. Kiểm tra email nếu cần xác nhận.');}else{result=await supabase.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(result.error)throw result.error;toast('Đăng nhập thành công');}hide('authModal');await refreshSession()}catch(err){toast(err.message||'Có lỗi xảy ra')}};
+$('authForm').onsubmit=async e=>{
+  e.preventDefault();
+  if(!supabase)return unavailable();
+  const submit=$('authSubmit');
+  submit.disabled=true;
+  submit.textContent='Đang xử lý...';
+  try{
+    const email=$('email').value.trim();
+    const password=$('password').value;
+    if(authMode==='signup'){
+      const displayName=$('displayName').value.trim();
+      if(!displayName){toast('Em nhập tên hiển thị nhé.');return;}
+      const {data,error}=await supabase.auth.signUp({
+        email,password,
+        options:{data:{display_name:displayName}}
+      });
+      if(error)throw error;
+      hide('authModal');
+      $('authForm').reset();
+      if(data.session){
+        await refreshSession();
+        toast('Tạo tài khoản thành công! Em đã đăng nhập.');
+      }else{
+        toast('Đã tạo tài khoản. Hãy mở email để xác nhận, rồi quay lại đăng nhập nhé.');
+      }
+    }else{
+      const {error}=await supabase.auth.signInWithPassword({email,password});
+      if(error)throw error;
+      hide('authModal');
+      $('authForm').reset();
+      await refreshSession();
+      toast('Đăng nhập thành công!');
+    }
+  }catch(err){toast(err.message||'Có lỗi xảy ra');}
+  finally{submit.disabled=false;submit.textContent=authMode==='login'?'Đăng nhập':'Đăng ký';}
+};
 $('createTopup').onclick=async()=>{if(!supabase||!session)return unavailable();const amount=Number($('topupAmount').value);try{const {data,error}=await supabase.rpc('create_topup',{p_amount:amount});if(error)throw error;const t=Array.isArray(data)?data[0]:data;let html=`<div class="notice success"><b>Đã tạo yêu cầu nạp tiền.</b><br>Mã chuyển khoản: <b>${esc(t.transfer_code)}</b><br>Số tiền: <b>${money(amount)}</b></div>`;if(BANK.bankId&&BANK.accountNo){const qr=`https://img.vietqr.io/image/${encodeURIComponent(BANK.bankId)}-${encodeURIComponent(BANK.accountNo)}-compact2.png?amount=${amount}&addInfo=${encodeURIComponent(t.transfer_code)}&accountName=${encodeURIComponent(BANK.accountName)}`;html+=`<img class="qr" src="${qr}" alt="QR chuyển khoản"><p class="muted">${esc(BANK.accountName)} · ${esc(BANK.accountNo)}</p>`}else html+='<p class="muted">Admin chưa cấu hình thông tin ngân hàng.</p>';$('topupResult').innerHTML=html;await loadAccount()}catch(err){toast(err.message||'Không tạo được yêu cầu nạp')}};
 async function buy(type,id){if(!session)return openAuth('login');if(!confirm('Xác nhận thanh toán bằng số dư ví?'))return;try{const {data,error}=await supabase.rpc('place_order',{p_item_type:type,p_item_id:id});if(error)throw error;toast('Đặt hàng thành công!');await refreshSession()}catch(err){toast(err.message||'Không thể tạo đơn hàng')}}
 document.addEventListener('click',e=>{const p=e.target.closest('[data-buy-product]'),s=e.target.closest('[data-buy-service]');if(p)buy('product',p.dataset.buyProduct);if(s)buy('service',s.dataset.buyService)});$('search').oninput=()=>{renderProducts();renderServices()};
